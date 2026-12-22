@@ -1,0 +1,147 @@
+[
+ {
+  "test": "[buttons] 미리보기 가로 꽉 참 360x640",
+  "pass": true,
+  "detail": "360x640"
+ },
+ {
+  "test": "[buttons] 9:16 유지",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "[buttons] 조작부가 미리보기를 가리지 않음",
+  "pass": true,
+  "detail": "미리보기 끝 640 / 조작부 시작 640"
+ },
+ {
+  "test": "[buttons] 촬영 버튼·by eom이 내비게이션 바 위",
+  "pass": true,
+  "detail": "버튼 68dp, 조작부 92dp"
+ },
+ {
+  "test": "[buttons] 촬영 버튼 터치 크기 ≥ 48dp",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "[buttons] 간결 모드 여부",
+  "pass": true,
+  "detail": "3버튼=간결(안내문 위로), 제스처=일반"
+ },
+ {
+  "test": "[gesture] 미리보기 가로 꽉 참 360x640",
+  "pass": true,
+  "detail": "360x640"
+ },
+ {
+  "test": "[gesture] 9:16 유지",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "[gesture] 조작부가 미리보기를 가리지 않음",
+  "pass": true,
+  "detail": "미리보기 끝 640 / 조작부 시작 640"
+ },
+ {
+  "test": "[gesture] 촬영 버튼·by eom이 내비게이션 바 위",
+  "pass": true,
+  "detail": "버튼 72dp, 조작부 116dp"
+ },
+ {
+  "test": "[gesture] 촬영 버튼 터치 크기 ≥ 48dp",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "[gesture] 간결 모드 여부",
+  "pass": true,
+  "detail": "3버튼=간결(안내문 위로), 제스처=일반"
+ },
+ {
+  "test": "짧게 누름 → 촬영 시작",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "짧게 누름 → 일시정지",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "일시정지 동안 시간이 멈춤",
+  "pass": true,
+  "detail": "1800ms"
+ },
+ {
+  "test": "짧게 누름 → 이어 찍기",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "0.4초 누름은 마무리 아님(일시정지)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "길게 누름 → 마무리·저장",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "첫 영상: 장면 1개, 날짜 2026. 12. 17.",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "100일 뒤 장면이 뒤에 붙음 → 파일 1개",
+  "pass": true,
+  "detail": "[\"2026. 12. 17.\", \"2027. 3. 27.\"]"
+ },
+ {
+  "test": "장면 순서·날짜 (12.17 → 3.27)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "미지원 폰은 후면만 촬영(PiP 없음)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "강제종료 시 원본 장면 보관",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "재실행 후 한 번만 붙음(중복 없음)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "앱 삭제해도 갤러리 영상 유지",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "재설치 후에도 기존 영상 뒤에 붙음",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "예전 파일 삭제는 확인 창으로 요청",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "허용 → 파일 하나만 남음",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "test": "대기 중 길게 눌렀다 떼도 촬영 시작(마무리로 오인 안 함)",
+  "pass": true,
+  "detail": ""
+ }
+]

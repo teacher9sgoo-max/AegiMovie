@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<!-- 애기무비 (AegiMovie) — made by eom · 화면 비율 시뮬레이션 -->
+<html lang="ko"><head><meta charset="utf-8"><title>애기무비 화면 비율 테스트</title>
+<style>
+  body{margin:0;padding:28px;background:#f4f1ec;font-family:-apple-system,"Noto Sans KR",sans-serif;color:#222}
+  h1{margin:0 0 4px;font-size:22px} .sub{color:#666;font-size:13px;margin-bottom:20px}
+  .grid{display:flex;flex-wrap:wrap;gap:26px;align-items:flex-end}
+  .dev{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .phone{position:relative;background:#0E0E10;border:6px solid #222;border-radius:26px;overflow:hidden}
+  .name{font-size:12px;font-weight:700} .meta{font-size:11px;color:#666}
+  .ok{color:#1b8a3a;font-weight:700} .bad{color:#c62828;font-weight:700}
+  .abs{position:absolute}
+  table{border-collapse:collapse;margin-top:26px;font-size:12px;background:#fff}
+  td,th{border:1px solid #ddd;padding:5px 8px;text-align:center}
+  .frames{display:flex;gap:30px;margin-top:26px}
+</style></head><body>
+<h1>애기무비 · 화면 비율 테스트</h1>
+<div class="sub">앱과 같은 배치 공식(ScreenLayout.kt)을 기기별 화면 크기·안전영역에 넣어 그린 시뮬레이션입니다. 단위 dp.</div>
+<div class="grid" id="grid"></div>
+<table id="tbl"></table>
+<h1 style="margin-top:30px">저장 영상 프레임 (1080×1920)</h1>
+<div class="sub">전면 카메라 작은 창과 날짜 위치. CameraX 좌표 방향이 기기마다 위/아래로 뒤집힐 가능성까지 두 경우 모두 확인.</div>
+<div class="frames" id="frames"></div>
+<script>
+// ---- ScreenLayout.kt 와 동일 ----
+const CTRL_MIN=92,CTRL_NORMAL=112,CTRL_MAX=140,GAP=8;
+function make(l,t,w,h,r,ct,ch){return {l,t,w,h,rounded:r,ct,ch};}
+function compute(w,h,top,bottom){
+  const fullH=w*16/9, free=h-bottom-fullH;
+  if(free>=CTRL_MIN){const ch=Math.min(free,CTRL_MAX),spare=free-ch;return make(0,Math.min(top,spare),w,fullH,false,h-bottom-ch,ch);}
+  const ch=CTRL_NORMAL, room=h-bottom-ch;
+  if(room>=fullH*0.88){const pw=room*9/16;return make((w-pw)/2,0,pw,room,false,room,ch);}
+  let ph=Math.max(room-top-GAP,120),pw=ph*9/16; if(pw>w-2*GAP){pw=w-2*GAP;ph=pw*16/9;}
+  return make((w-pw)/2,top+GAP,pw,ph,true,h-bottom-ch,ch);
+}
+const devices=[
+  ["Galaxy S7","16:9",360,640,24,48],
+  ["Galaxy A15 (3버튼)","20:9",360,800,32,48],
+  ["Galaxy S23 (3버튼)","19.5:9",360,780,36,48],
+  ["Galaxy S23 (제스처)","19.5:9",360,780,36,24],
+  ["Galaxy S24","19.5:9",360,780,40,24],
+  ["Galaxy S24 Ultra","19.5:9",384,832,40,24],
+  ["Pixel 8","20:9",412,915,48,24],
+  ["Z Flip6","22:9",360,880,40,24],
+  ["Z Fold6 커버","22.5:9",344,845,36,24],
+  ["Z Fold6 펼침","≈7:8",695,809,32,24],
+  ["Galaxy Tab S9","16:10",800,1280,24,48],
+];
+const S=0.42; const grid=document.getElementById('grid'); const rows=[];
+for(const [name,ratio,W,H,T,B] of devices){
+  const L=compute(W,H,T,B);
+  const checks={
+    aspect: Math.abs(L.w/L.h-9/16)<1e-6,
+    inScreen: L.l>=0 && L.t>=0 && L.l+L.w<=W+1e-6,
+    noCover: L.t+L.h<=L.ct+1e-6,
+    safeBottom: L.ct+L.ch<=H-B+1e-6,
+    safeTop: (L.t>=T) || !L.rounded,
+  };
+  const pass=Object.values(checks).every(Boolean);
+  rows.push({name,ratio,W,H,L,checks,pass});
+  const d=document.createElement('div'); d.className='dev';
+  const p=document.createElement('div'); p.className='phone'; p.style.width=W*S+'px'; p.style.height=H*S+'px';
+  const r=(x,y,w,h,st)=>{const e=document.createElement('div');e.className='abs';Object.assign(e.style,{left:x*S+'px',top:y*S+'px',width:w*S+'px',height:h*S+'px'},st||{});p.appendChild(e);return e;};
+  // 미리보기(카메라 화면 대용 그림)
+  const pv=r(L.l,L.t,L.w,L.h,{background:'linear-gradient(160deg,#f6d9b8,#e9a98b 55%,#b77b6a)',borderRadius:L.rounded?20*S+'px':'0',overflow:'hidden'});
+  r(L.l+L.w*0.35,L.t+L.h*0.32,L.w*0.3,L.w*0.3,{background:'#fff3e6',borderRadius:'50%',opacity:.85}); // 아기 얼굴 자리
+  r(L.l,L.t,L.w,110,{background:'linear-gradient(#0009,#0000)'});
+  // 전면 작은 창 (미리보기 안 오른쪽 아래, 영상과 같은 비율)
+  const pw=L.w*0.30, ph=L.h*0.30;
+  r(L.l+L.w-pw-L.w*0.03,L.t+L.h-ph-L.h*0.02,pw,ph,{background:'#8fa3b8',border:'1px solid #fff8'});
+  // 상단 바
+  const tbTop=L.t+Math.max(T-L.t,0)+10;
+  r(L.l+14,tbTop,70,22,{color:'#FFF3E6',font:`700 ${19*S}px sans-serif`}).textContent='애기무비';
+  r(L.l+90,tbTop+2,58,20,{background:'#0006',borderRadius:'99px',color:'#fff',font:`${12*S}px sans-serif`,textAlign:'center',lineHeight:20*S+'px'}).textContent='앞뒤 동시';
+  r(L.l+L.w-14-70,tbTop,70,26,{background:'#0006',borderRadius:'99px',color:'#fff',font:`600 ${14*S}px sans-serif`,textAlign:'center',lineHeight:26*S+'px'}).textContent='● 00:42';
+  // 날짜 칩
+  r(L.l+12,L.t+L.h-12-22,82,22,{background:'#0005',borderRadius:'99px',color:'#fff',font:`700 ${12*S}px sans-serif`,textAlign:'center',lineHeight:22*S+'px'}).textContent='2026. 12. 17.';
+  // 하단 조작부
+  r(0,L.ct+10,W,18,{color:'#FFF3E6cc',font:`${13*S}px sans-serif`,textAlign:'center'}).textContent='눌러서 일시정지 · 길게 눌러 완료';
+  r(32,L.ct+38+14,52,52,{background:'#26262B',borderRadius:'50%',border:'1px solid #fff3'});
+  r(W/2-40,L.ct+38,80,80,{border:4*S+'px solid #fff',borderRadius:'50%',boxSizing:'border-box'});
+  r(W/2-29,L.ct+38+11,58,58,{background:'#FF6B57',borderRadius:'50%'});
+  r(0,L.ct+L.ch-2-12,W,14,{color:'#FFF3E673',font:`${11*S}px sans-serif`,textAlign:'center',letterSpacing:'1px'}).textContent='by eom';
+  // 안전 영역 표시
+  r(0,0,W,T,{background:'#2196f322'}); r(0,H-B,W,B,{background:'#2196f322'});
+  d.appendChild(p);
+  d.insertAdjacentHTML('beforeend',`<div class="name">${name}</div><div class="meta">${ratio} · ${W}×${H}dp</div><div class="${pass?'ok':'bad'}">${pass?'통과':'실패'}</div>`);
+  grid.appendChild(d);
+}
+const t=document.getElementById('tbl');
+t.innerHTML='<tr><th>기기</th><th>비율</th><th>미리보기 (dp)</th><th>가로 사용률</th><th>9:16 유지</th><th>버튼이 미리보기 안 가림</th><th>하단 안전영역</th><th>상단 안전영역</th><th>결과</th></tr>'+
+ rows.map(x=>`<tr><td>${x.name}</td><td>${x.ratio}</td><td>${x.L.w.toFixed(0)}×${x.L.h.toFixed(0)}</td><td>${(x.L.w/x.W*100).toFixed(0)}%</td>`+
+  ['aspect','noCover','safeBottom','safeTop'].map(k=>`<td class="${x.checks[k]?'ok':'bad'}">${x.checks[k]?'O':'X'}</td>`).join('')+
+  `<td class="${x.pass?'ok':'bad'}">${x.pass?'통과':'실패'}</td></tr>`).join('');
+window.__results=rows.map(x=>({name:x.name,pass:x.pass,checks:x.checks,preview:[+x.L.w.toFixed(1),+x.L.h.toFixed(1)],use:+(x.L.w/x.W).toFixed(2)}));
+
+// ---- 저장 영상 프레임: VideoSpec.kt / MovieMerger.dateBitmap 과 동일 ----
+const OW=1080,OH=1920,SC=0.6,PS=0.30,PX=0.64,PY=0.66;
+function frame(flipY){
+  const c=document.createElement('canvas');c.width=OW*SC;c.height=OH*SC;const g=c.getContext('2d');g.scale(SC,SC);
+  const gr=g.createLinearGradient(0,0,OW,OH);gr.addColorStop(0,'#f6d9b8');gr.addColorStop(.55,'#e9a98b');gr.addColorStop(1,'#b77b6a');g.fillStyle=gr;g.fillRect(0,0,OW,OH);
+  g.fillStyle='#fff3e6';g.beginPath();g.arc(540,800,170,0,7);g.fill();
+  const pw=OW*PS,ph=OH*PS,cx=OW/2*(1+PX),cy=OH/2*(1+(flipY?-PY:PY));
+  const pip={x:cx-pw/2,y:cy-ph/2,w:pw,h:ph}; g.fillStyle='#8fa3b8';g.fillRect(pip.x,pip.y,pw,ph);
+  // 날짜 (dateBitmap 과 같은 계산)
+  g.font='bold 56px sans-serif';const txt='2026. 12. 17.';const tw=g.measureText(txt).width;
+  const asc=56*0.93,desc=56*0.24,padX=26,padY=14,bh=asc+desc+padY*2,left=48,bottom=OH-56;
+  const box={x:left,y:bottom-bh,w:tw+padX*2,h:bh};
+  g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.roundRect(box.x,box.y,box.w,box.h,bh/2);g.fill();
+  g.fillStyle='#fff';g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=6;g.fillText(txt,box.x+padX,box.y+padY+asc);g.shadowBlur=0;
+  const overlap=!(box.x+box.w<=pip.x||pip.x+pip.w<=box.x||box.y+box.h<=pip.y||pip.y+pip.h<=box.y);
+  const inside=pip.x>=0&&pip.y>=0&&pip.x+pip.w<=OW&&pip.y+pip.h<=OH;
+  const d=document.createElement('div');d.className='dev';d.appendChild(c);
+  d.insertAdjacentHTML('beforeend',`<div class="name">${flipY?'작은 창이 위로 갈 경우':'작은 창 오른쪽 아래 (기본)'}</div>
+   <div class="meta">작은 창 ${pip.x.toFixed(0)},${pip.y.toFixed(0)} ${pw.toFixed(0)}×${ph.toFixed(0)} · 날짜 상자 너비 ${box.w.toFixed(0)}px</div>
+   <div class="${!overlap&&inside?'ok':'bad'}">${!overlap&&inside?'겹침 없음 · 화면 안':'문제 있음'}</div>`);
+  document.getElementById('frames').appendChild(d);
+  return {flipY,overlap,inside,pip,box};
+}
+window.__frames=[frame(false),frame(true)];
+</script></body></html>

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<!-- 애기무비 (AegiMovie) — made by eom · Galaxy S23 가상 시뮬레이터
+     앱(Kotlin)과 같은 배치 공식(ScreenLayout)과 같은 상태 흐름(MainViewModel·MovieRepository)을 옮겨 만든 시뮬레이터.
+     실제 카메라·인코딩 대신 가짜 장면 데이터를 쓴다. -->
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>애기무비 · Galaxy S23 시뮬레이터</title>
+<style>
+ :root{--coral:#FF6B57;--cream:#FFF3E6;--ink:#0E0E10}
+ body{margin:0;background:#e9e5df;font-family:-apple-system,"Noto Sans KR",sans-serif}
+ .wrap{display:flex;gap:28px;padding:24px;align-items:flex-start}
+ #phone{position:relative;width:360px;height:780px;background:var(--ink);border-radius:34px;overflow:hidden;
+   box-shadow:0 0 0 9px #1d1d1f,0 0 0 10px #555,0 20px 50px #0005;user-select:none;touch-action:none}
+ .abs{position:absolute}
+ #status{left:0;top:0;width:360px;height:36px;z-index:50;color:#fff;font:600 13px sans-serif;display:flex;align-items:center;justify-content:space-between;padding:0 22px;box-sizing:border-box}
+ #punch{left:174px;top:11px;width:12px;height:12px;border-radius:50%;background:#000;z-index:51}
+ #nav{left:0;width:360px;z-index:50;display:flex;align-items:center;justify-content:space-around;color:#fffc;font-size:18px}
+ #preview{overflow:hidden;background:#000}
+ .scene{position:absolute;inset:0;background:linear-gradient(160deg,#f6d9b8,#e9a98b 55%,#b77b6a)}
+ .baby{position:absolute;left:32%;top:30%;width:36%;aspect-ratio:1;border-radius:50%;background:#fff3e6;opacity:.9}
+ .pip{position:absolute;background:#8fa3b8;border:1px solid #fff8}
+ .grad{position:absolute;left:0;top:0;width:100%;height:110px;background:linear-gradient(#0009,#0000)}
+ .chip{background:#0006;border-radius:99px;color:#fff}
+ #panel{left:0;width:360px;display:flex;flex-direction:column;align-items:center}
+ #hint{color:#FFF3E6d9;font-size:13px;line-height:16px;margin-top:6px}
+ #row{display:flex;justify-content:space-between;align-items:center;width:296px;margin-top:4px}
+ #lib{border-radius:50%;background:#26262B;border:1px solid #fff3;display:flex;align-items:center;justify-content:center;color:var(--cream);font-size:14px}
+ #lib.off{color:#fff5}
+ #btn{position:relative;border-radius:50%;cursor:pointer}
+ #btn svg{position:absolute;inset:0}
+ #byeom{margin-top:auto;margin-bottom:2px;color:#FFF3E673;font-size:11px;line-height:12px;letter-spacing:1px}
+ #toast{z-index:40;left:50%;transform:translateX(-50%);background:var(--cream);color:var(--ink);font:600 14px sans-serif;padding:10px 16px;border-radius:99px;white-space:nowrap;display:none}
+ #proc{inset:0;background:#000c;z-index:60;display:none;align-items:center;justify-content:center}
+ #proc .card{background:#1C1C20;border-radius:24px;padding:28px;text-align:center;color:var(--cream);width:220px}
+ .spin{width:40px;height:40px;border-radius:50%;border:4px solid #fff3;border-top-color:var(--coral);margin:0 auto 18px;animation:s 1s linear infinite}
+ @keyframes s{to{transform:rotate(360deg)}}
+ #dlg{inset:0;background:#0008;z-index:70;display:none;align-items:center;justify-content:center}
+ #dlg .card{background:#fff;border-radius:22px;padding:22px;width:270px;font-size:14px}
+ .side{width:430px;font-size:13px;color:#222}
+ .side h2{margin:0 0 6px;font-size:18px} .side button{margin:3px 4px 3px 0;padding:6px 10px;border-radius:8px;border:1px solid #bbb;background:#fff;cursor:pointer}
+ #gallery{background:#fff;border-radius:12px;padding:12px;margin-top:10px;min-height:60px}
+ .file{border:1px solid #ddd;border-radius:8px;padding:8px;margin-bottom:6px}
+ .sc{display:inline-block;background:#FFE3DB;border-radius:6px;padding:2px 6px;margin:2px;font-size:12px}
+ #log{background:#111;color:#9f9;font:11px monospace;border-radius:10px;padding:10px;height:170px;overflow:auto;margin-top:10px;white-space:pre-wrap}
+</style></head><body>
+<div class="wrap">
+ <div id="phone">
+  <div id="status" class="abs"><span>10:30</span><span>5G ▮▮▮ 87%</span></div><div id="punch" class="abs"></div>
+  <div id="preview" class="abs"><div class="scene"></div><div class="baby"></div><div class="pip" id="pip"></div><div class="grad"></div>
+    <div id="topbar" class="abs" style="display:flex;align-items:center;gap:8px">
+      <b style="color:var(--cream);font-size:19px">애기무비</b><span id="mode" class="chip" style="font-size:12px;padding:4px 9px">앞뒤 동시</span>
+    </div>
+    <div id="timer" class="abs chip" style="font:600 14px sans-serif;padding:5px 10px;display:none"><span id="dot">●</span> <span id="tt">00:00</span></div>
+    <div id="chint" class="abs chip" style="font-size:12px;padding:5px 12px;white-space:nowrap;left:50%;transform:translateX(-50%);display:none"></div>
+    <div id="paused" class="abs chip" style="left:50%;top:50%;transform:translate(-50%,-50%);font:600 15px sans-serif;padding:9px 16px;white-space:nowrap;display:none">일시정지 · 이어 찍을 준비됐어요</div>
+    <div id="datechip" class="abs" style="left:12px;bottom:12px;background:#0005;border-radius:99px;color:#fff;font:700 12px sans-serif;padding:4px 9px"></div>
+  </div>
+  <div id="panel" class="abs">
+    <div id="hint"></div>
+    <div id="row"><div id="lib" class="off">▶</div><div id="btn" aria-label="촬영 버튼"><svg id="svg"></svg></div><div id="sp"></div></div>
+    <div id="byeom">by eom</div>
+  </div>
+  <div id="toast" class="abs"></div>
+  <div id="proc" class="abs"><div class="card"><div class="spin"></div><div id="plabel" style="font-weight:600">준비 중</div><div style="opacity:.55;font-size:12px;margin-top:10px">앱을 닫지 말아 주세요</div></div></div>
+  <div id="dlg" class="abs"><div class="card"><b>삭제 확인 (시스템 창)</b><p>‘애기무비’가 이 동영상을 삭제하도록 허용할까요?</p>
+     <div style="text-align:right"><button onclick="App.deleteResult(false)">거부</button> <button onclick="App.deleteResult(true)">허용</button></div></div></div>
+  <div id="nav" class="abs"><span id="navc"></span></div>
+ </div>
+ <div class="side">
+  <h2>Galaxy S23 · 360×780dp (1080×2340px)</h2>
+  <div>내비게이션: <button onclick="App.setNav('gesture')">제스처</button><button onclick="App.setNav('buttons')">3버튼(기본)</button>
+   동시촬영: <button onclick="App.setDual(true)">지원</button><button onclick="App.setDual(false)">미지원</button></div>
+  <div>날짜: <span id="today"></span> <button onclick="App.addDays(1)">+1일</button><button onclick="App.addDays(100)">+100일</button>
+   <button onclick="App.reinstall()">앱 재설치</button><button onclick="App.crashNext=true">다음 처리 중 강제종료</button></div>
+  <div id="gallery"></div><div id="log"></div>
+ </div>
+</div>
+<script>
+// ======== ScreenLayout.kt 와 동일 ========
+const CTRL_MIN=92,CTRL_NORMAL=112,CTRL_MAX=140,GAP=8;
+function make(l,t,pw,ph,r,ct,ch){return {l,t,w:pw,h:ph,rounded:r,ct,ch,compact:ch<CTRL_NORMAL,btn:ch<CTRL_NORMAL?68:ch<130?72:80};}
+function compute(w,h,top,bottom){
+  const fullH=w*16/9, free=h-bottom-fullH;
+  if(free>=CTRL_MIN){const ch=Math.min(free,CTRL_MAX),spare=free-ch;return make(0,Math.min(top,spare),w,fullH,false,h-bottom-ch,ch);}
+  const ch=CTRL_NORMAL, room=h-bottom-ch;
+  if(room>=fullH*0.88){const pw=room*9/16;return make((w-pw)/2,0,pw,room,false,room,ch);}
+  let ph=Math.max(room-top-GAP,120),pw=ph*9/16; if(pw>w-2*GAP){pw=w-2*GAP;ph=pw*16/9;}
+  return make((w-pw)/2,top+GAP,pw,ph,true,h-bottom-ch,ch);
+}
+// ======== 시뮬레이터 상태 (MainViewModel / MovieRepository 흐름) ========
+const W=360,H=780,TOP=36, NAV={gesture:24,buttons:48};
+const $=id=>document.getElementById(id);
+const App={
+  nav:'buttons', dual:true, day:new Date(2026,11,17), phase:'Idle', recMs:0, recTimer:null,
+  gallery:[], // {name, scenes:[date...], owned}
+  pending:[], doneRaw:null, crashNext:false, deleteReq:null, toastT:null, holdT:null, holdStart:0, events:[],
+  log(m){this.events.push(m);$('log').textContent+=m+'\n';$('log').scrollTop=1e9;},
+  fmt(d){return `${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}.`},
+  setNav(n){this.nav=n;this.render();},
+  setDual(b){this.dual=b;this.render();},
+  addDays(n){this.day=new Date(this.day.getTime()+n*864e5);this.render();},
+  toast(m){$('toast').textContent=m;$('toast').style.display='block';clearTimeout(this.toastT);this.toastT=setTimeout(()=>{$('toast').style.display='none'},2600);this.log('알림: '+m);},
+  // ---- 버튼 ----
+  tap(){
+    if(this.phase==='Idle'){this.start();}
+    else if(this.phase==='Recording'){this.phase='Paused';clearInterval(this.recTimer);this.log('일시정지');}
+    else if(this.phase==='Paused'){this.phase='Recording';this.tick();this.log('이어 찍기');}
+    this.render();
+  },
+  longPress(){
+    if(this.phase==='Recording'||this.phase==='Paused'){clearInterval(this.recTimer);this.phase='Finishing';this.log('마무리');this.render();
+      setTimeout(()=>this.onRecorded(),200);}
+    else if(this.phase==='Idle') this.toast('먼저 버튼을 눌러 촬영을 시작해 주세요');
+  },
+  start(){this.recMs=0;this.raw={name:'raw_'+this.day.toISOString().slice(0,10),date:this.fmt(this.day),dur:0};this.phase='Recording';this.tick();this.log('촬영 시작 ('+(this.dual?'앞뒤 동시':'후면만')+')');},
+  tick(){clearInterval(this.recTimer);this.recTimer=setInterval(()=>{this.recMs+=100;this.raw.dur=this.recMs;this.render();},100);},
+  onRecorded(){
+    if(this.recMs<=0){this.phase='Idle';this.toast('촬영된 장면이 없어요');this.render();return;}
+    this.pending.push(this.raw);this.processPending();
+  },
+  // ---- 이어 붙이기 (MovieRepository.process 와 같은 순서) ----
+  async processPending(){
+    while(this.pending.length){
+      const raw=this.pending[0];this.phase='Processing';this.render();
+      if(this.doneRaw===raw.name){this.pending.shift();this.cleanup();continue;}
+      $('plabel').textContent='날짜 새기는 중';await new Promise(r=>setTimeout(r,250));
+      const stamped={scenes:[{date:raw.date,dur:raw.dur,dual:this.dual}]};
+      const base=this.gallery[0];
+      $('plabel').textContent=base?'이전 영상 뒤에 붙이는 중':'갤러리에 저장하는 중';await new Promise(r=>setTimeout(r,250));
+      if(this.crashNext){this.crashNext=false;this.log('!! 처리 중 앱 강제 종료 — 원본은 pending에 보관');this.phase='Idle';this.render();return 'crashed';}
+      const merged=(base?base.scenes:[]).concat(stamped.scenes);
+      const saved={name:'애기무비_'+raw.name.slice(4)+'_'+(this.gallery.length+1)+'.mp4',scenes:merged,owned:true};
+      this.gallery.unshift(saved); this.doneRaw=raw.name; this.pending.shift();
+      this.log(`저장: ${saved.name} (장면 ${merged.length}개, 무손실 이어붙이기)`);
+      this.cleanup();
+      this.toast('‘애기무비’ 폴더에 저장했어요');
+    }
+    this.phase='Idle';this.render();
+  },
+  cleanup(){
+    const keep=this.gallery[0];const old=this.gallery.slice(1);
+    const notDeleted=old.filter(f=>!f.owned);
+    this.gallery=[keep,...notDeleted];
+    if(old.length-notDeleted.length) this.log(`예전 파일 ${old.length-notDeleted.length}개 바로 삭제`);
+    if(notDeleted.length){this.deleteReq=notDeleted;$('dlg').style.display='flex';this.log('앱 소유가 아닌 예전 파일 → 삭제 확인 요청');}
+  },
+  deleteResult(ok){
+    $('dlg').style.display='none';
+    if(ok){this.gallery=this.gallery.filter(f=>!this.deleteReq.includes(f));this.toast('예전 파일을 정리했어요 · 영상은 하나만 남아요');}
+    else this.toast('예전 파일이 남아 있어요. 갤러리에서 직접 지워도 돼요');
+    this.deleteReq=null;this.render();
+  },
+  reinstall(){ // 앱 삭제 후 재설치: 갤러리 영상은 남고 소유권만 사라짐, 앱 내부 데이터는 초기화
+    this.gallery.forEach(f=>f.owned=false);this.pending=[];this.doneRaw=null;this.log('앱 재설치 — 갤러리 영상 '+this.gallery.length+'개 유지');this.render();
+  },
+  restart(){this.log('앱 다시 실행');this.processPending();},
+  // ---- 그리기 ----
+  render(){
+    const B=NAV[this.nav],L=compute(W,H,TOP,B);this.L=L;
+    Object.assign($('preview').style,{left:L.l+'px',top:L.t+'px',width:L.w+'px',height:L.h+'px',borderRadius:L.rounded?'20px':'0'});
+    const pip=$('pip');pip.style.display=this.dual?'block':'none';
+    Object.assign(pip.style,{width:L.w*0.30+'px',height:L.h*0.30+'px',left:L.w*(0.5+0.64*0.5)-L.w*0.15+'px',top:L.h*(0.5+0.66*0.5)-L.h*0.15+'px'});
+    const tbTop=Math.max(TOP-L.t,0)+10;
+    Object.assign($('topbar').style,{left:'14px',top:tbTop+'px'});
+    Object.assign($('timer').style,{right:'14px',top:tbTop+'px',display:['Recording','Paused','Finishing'].includes(this.phase)?'block':'none'});
+    const s=Math.floor(this.recMs/1000);$('tt').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+    $('dot').style.color=this.phase==='Recording'?'var(--coral)':'#bdbdbd';
+    $('mode').textContent=this.dual?'앞뒤 동시':'후면만';
+    const hint={Idle:'눌러서 촬영 시작',Recording:'눌러서 일시정지 · 길게 눌러 완료',Paused:'눌러서 이어 찍기 · 길게 눌러 완료',Finishing:'마무리하는 중…',Processing:'이어 붙이는 중…'}[this.phase];
+    $('hint').textContent=hint;$('hint').style.display=L.compact?'none':'block';
+    Object.assign($('chint').style,{display:L.compact?'block':'none',top:tbTop+38+'px'});$('chint').textContent=hint;
+    $('paused').style.display=this.phase==='Paused'?'block':'none';
+    $('datechip').textContent=this.fmt(this.day);
+    Object.assign($('panel').style,{top:L.ct+'px',height:L.ch+'px'});
+    const side=L.compact?46:52;Object.assign($('lib').style,{width:side+'px',height:side+'px'});$('sp').style.width=side+'px';
+    $('lib').className=this.gallery.length&&this.phase==='Idle'?'':'off';
+    Object.assign($('btn').style,{width:L.btn+'px',height:L.btn+'px'});this.drawBtn();
+    $('toast').style.top=(L.t+Math.max(TOP-L.t,0)+84)+'px';
+    Object.assign($('nav').style,{top:(H-B)+'px',height:B+'px'});
+    $('navc').innerHTML=this.nav==='buttons'?'<span style="display:inline-flex;gap:80px"><span>|||</span><span>▢</span><span>‹</span></span>':'<span style="display:inline-block;width:110px;height:4px;border-radius:2px;background:#fffa"></span>';
+    $('proc').style.display=this.phase==='Processing'?'flex':'none';
+    $('today').textContent=this.fmt(this.day);
+    $('gallery').innerHTML='<b>갤러리 › Movies/애기무비</b> ('+this.gallery.length+'개 파일)'+this.gallery.map(f=>`<div class="file">${f.name} ${f.owned?'':'<i>(재설치 전 파일)</i>'}<br>${f.scenes.map((x,i)=>`<span class="sc">#${i+1} ${x.date} · ${(x.dur/1000).toFixed(1)}초${x.dual?' · PiP':''}</span>`).join('')}</div>`).join('')+(this.pending.length?`<div style="color:#c62828">처리 대기 장면 ${this.pending.length}개 (앱 내부 보관)</div>`:'');
+  },
+  drawBtn(){
+    const n=this.L.btn,c=n/2,busy=['Finishing','Processing'].includes(this.phase),hold=this.hold||0;let g=`<svg viewBox="0 0 ${n} ${n}" width="${n}" height="${n}">`;
+    g+=`<circle cx="${c}" cy="${c}" r="${c-2}" fill="none" stroke="rgba(255,255,255,${busy?.4:1})" stroke-width="4"/>`;
+    if(hold>0){const a=hold*2*Math.PI,x=c+(c-2)*Math.sin(a),y=c-(c-2)*Math.cos(a);g+=`<path d="M${c} 2 A${c-2} ${c-2} 0 ${hold>.5?1:0} 1 ${x} ${y}" fill="none" stroke="#FF6B57" stroke-width="6.4" stroke-linecap="round"/>`;}
+    g+=`<circle cx="${c}" cy="${c}" r="${n*.36}" fill="${busy?'#FF6B5766':'#FF6B57'}"/>`;
+    if(this.phase==='Recording'){const bw=n*.07,bh=n*.24,gp=n*.06;g+=`<rect x="${c-gp-bw}" y="${c-bh/2}" width="${bw}" height="${bh}" rx="${bw/2}" fill="#fff"/><rect x="${c+gp}" y="${c-bh/2}" width="${bw}" height="${bh}" rx="${bw/2}" fill="#fff"/>`;}
+    if(this.phase==='Paused') g+=`<circle cx="${c}" cy="${c}" r="${n*.09}" fill="#fff"/>`;
+    $('svg').outerHTML=g.replace('<svg','<svg id="svg"')+'</svg>';
+  },
+};
+// ---- 누르기 제스처 (RecordScreen.RecordButton 과 같은 규칙: 0.65초 이상 = 마무리) ----
+const HOLD_MS=650;
+$('btn').addEventListener('pointerdown',e=>{
+  if(['Finishing','Processing'].includes(App.phase))return;
+  App.longFired=false;App.holdStart=performance.now();
+  if(App.phase==='Recording'||App.phase==='Paused'){
+    const step=()=>{App.hold=Math.min((performance.now()-App.holdStart)/HOLD_MS,1);App.drawBtn();
+      if(App.hold>=1){App.longFired=true;App.hold=0;App.longPress();}else App.holdT=requestAnimationFrame(step);};
+    App.holdT=requestAnimationFrame(step);
+  }
+});
+$('btn').addEventListener('pointerup',()=>{cancelAnimationFrame(App.holdT);App.hold=0;if(!App.longFired&&App.holdStart)App.tap();App.holdStart=0;App.drawBtn();});
+$('lib').addEventListener('click',()=>{if(App.gallery.length&&App.phase==='Idle')App.toast('영상 플레이어로 열기 ('+App.gallery[0].scenes.length+'개 장면)');});
+App.render();
+</script></body></html>
