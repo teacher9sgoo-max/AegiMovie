@@ -16,11 +16,19 @@ android {
         versionName = "1.0"
     }
 
+    // 고정 서명 키: 빌드할 때마다 키가 바뀌면 업데이트 설치가 막히므로 저장소 안의 키를 쓴다 (비공개 저장소 필수)
+    signingConfigs {
+        create("eom") {
+            storeFile = file("aegimovie.jks")
+            storePassword = "aegimovie-eom"
+            keyAlias = "aegimovie"
+            keyPassword = "aegimovie-eom"
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            // 개인 설치용: 디버그 키로 서명해 바로 설치 가능한 APK를 만든다
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("eom")
         }
     }
     compileOptions {
@@ -56,4 +64,6 @@ dependencies {
     implementation("androidx.media3:media3-transformer:$media3")
     implementation("androidx.media3:media3-effect:$media3")
     implementation("androidx.media3:media3-common:$media3")
+    implementation("androidx.media3:media3-exoplayer:$media3") // 앱 안 장면별 재생
+    implementation("androidx.media3:media3-ui:$media3")
 }

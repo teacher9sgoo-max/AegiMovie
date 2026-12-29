@@ -13,6 +13,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.util.Log
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -91,13 +92,14 @@ object MovieMerger {
 
     /** 새 장면: 크기 맞춤 + 날짜 새기기. */
     suspend fun stampSegment(
-        context: Context, input: File, dateText: String, output: File, onProgress: (Int) -> Unit,
+        context: Context, input: File, dateText: String?, output: File, onProgress: (Int) -> Unit,
     ) {
-        val overlay = BitmapOverlay.createStaticBitmapOverlay(dateBitmap(dateText))
-        val effects = Effects(
-            emptyList(),
-            listOf(fit(), OverlayEffect(ImmutableList.of<TextureOverlay>(overlay))),
+        // 날짜 새기기를 끈 경우에도 크기 맞춤은 해야 장면끼리 무손실로 이어 붙일 수 있다
+        val video: List<Effect> = if (dateText == null) listOf(fit()) else listOf(
+            fit(),
+            OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(dateBitmap(dateText)))),
         )
+        val effects = Effects(emptyList(), video)
         val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input))).setEffects(effects).build()
         val composition = Composition.Builder(listOf(EditedMediaItemSequence(listOf(item))))
             .experimentalSetForceAudioTrack(true) // 마이크가 없어도 무음 트랙을 넣어 이어 붙이기 형식을 맞춘다
@@ -153,14 +155,23 @@ object MovieMerger {
         }
     }
 
-    // ---------------- 무손실 이어 붙이기 (다시 인코딩 없음) ----------------
+    // ---------------- 무손실 조립 (다시 인코딩 없음) ----------------
+    //
+    // 전체 영상은 '장면 구간'들을 이어 붙여 만든다. 장면마다 첫 프레임이 키프레임이라
+    // 장면 단위로 잘라내고 붙여도 다시 인코딩할 필요가 없다(화질 그대로).
+    // 장면 목록(JSON)은 영상 안의 작은 메타데이터 트랙에 함께 넣어, 앱을 다시 깔아도 장면 구분이 남는다.
+
+    const val SCENES_MIME = "application/x-aegimovie-scenes"
+
+    /** 잘라 붙일 구간: [startUs, endUs) */
+    data class Part(val uri: Uri, val startUs: Long = 0L, val endUs: Long = Long.MAX_VALUE)
 
     private class Tracks(val ex: MediaExtractor, val video: Int, val audio: Int) {
         val vFmt: MediaFormat get() = ex.getTrackFormat(video)
         val aFmt: MediaFormat? get() = if (audio >= 0) ex.getTrackFormat(audio) else null
     }
 
-    private fun open(context: Context, uri: Uri): Tracks {
+    private fun openTracks(context: Context, uri: Uri): Tracks {
         val ex = MediaExtractor()
         ex.setDataSource(context, uri, null)
         var v = -1
@@ -191,60 +202,136 @@ object MovieMerger {
             a.int(MediaFormat.KEY_CHANNEL_COUNT) == b.int(MediaFormat.KEY_CHANNEL_COUNT) &&
             a.buf("csd-0") == b.buf("csd-0")
 
-    /** 모든 입력의 형식이 같으면 그대로 이어 붙이고 true. 다르면 아무것도 쓰지 않고 false. */
-    fun remuxConcat(context: Context, inputs: List<Uri>, output: File): Boolean {
-        val tracks = inputs.map { open(context, it) }
+    /** 모든 구간의 영상·소리 형식이 같은지 (같아야 무손실로 붙일 수 있다) */
+    fun compatible(context: Context, uris: List<Uri>): Boolean {
+        val ts = uris.distinct().map { openTracks(context, it) }
         try {
-            val first = tracks.first()
-            if (!tracks.all { sameVideo(first.vFmt, it.vFmt) && sameAudio(first.aFmt, it.aFmt) }) return false
+            val f = ts.first()
+            return ts.all { sameVideo(f.vFmt, it.vFmt) && sameAudio(f.aFmt, it.aFmt) }
+        } finally {
+            ts.forEach { it.ex.release() }
+        }
+    }
 
-            output.delete()
-            val muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            var ok = false
-            try {
-                val rot = maxOf(0, first.vFmt.int(MediaFormat.KEY_ROTATION))
-                if (rot != 0) muxer.setOrientationHint(rot)
-                val outV = muxer.addTrack(first.vFmt)
-                val outA = muxer.addTrack(first.aFmt!!)
-                muxer.start()
+    /**
+     * 구간들을 차례로 이어 붙여 [output]을 만든다. 형식이 다르면 아무것도 쓰지 않고 null.
+     * [scenesJson]을 주면, 구간 길이들을 받아 만든 장면 목록(JSON)을 메타데이터 트랙으로 함께 쓴다(한 번에 저장).
+     * 돌려주는 값: 각 구간이 결과 영상에서 차지한 길이(µs).
+     */
+    fun assemble(context: Context, parts: List<Part>, output: File, scenesJson: ((List<Long>) -> String)?): List<Long>? {
+        require(parts.isNotEmpty())
+        if (!compatible(context, parts.map { it.uri })) return null
 
-                val maxSize = tracks.maxOf {
-                    maxOf(it.vFmt.int(MediaFormat.KEY_MAX_INPUT_SIZE), it.aFmt!!.int(MediaFormat.KEY_MAX_INPUT_SIZE))
-                }
-                val buffer = ByteBuffer.allocateDirect(maxOf(maxSize, 4 * 1024 * 1024))
-                val info = MediaCodec.BufferInfo()
-                var offsetUs = 0L
+        output.delete()
+        val first = openTracks(context, parts.first().uri)
+        val vFmt = first.vFmt
+        val aFmt = first.aFmt!!
+        val maxSize = maxOf(vFmt.int(MediaFormat.KEY_MAX_INPUT_SIZE), aFmt.int(MediaFormat.KEY_MAX_INPUT_SIZE), 4 * 1024 * 1024)
+        first.ex.release()
 
-                for (t in tracks) {
+        val muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val durations = mutableListOf<Long>()
+        var ok = false
+        try {
+            val rot = maxOf(0, vFmt.int(MediaFormat.KEY_ROTATION))
+            if (rot != 0) muxer.setOrientationHint(rot)
+            val outV = muxer.addTrack(vFmt)
+            val outA = muxer.addTrack(aFmt)
+            val outM = if (scenesJson != null) {
+                try { muxer.addTrack(MediaFormat().apply { setString(MediaFormat.KEY_MIME, SCENES_MIME) }) }
+                catch (e: Exception) { Log.w(TAG, "장면 정보 트랙을 넣을 수 없음(영상은 정상)", e); -1 }
+            } else -1
+            muxer.start()
+
+            val buffer = ByteBuffer.allocateDirect(maxSize)
+            val info = MediaCodec.BufferInfo()
+            var offsetUs = 0L
+            for (part in parts) {
+                val t = openTracks(context, part.uri)
+                try {
                     t.ex.selectTrack(t.video)
                     t.ex.selectTrack(t.audio)
-                    var lastEnd = 0L
+                    if (part.startUs > 0) t.ex.seekTo(part.startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                    var maxEnd = part.startUs
                     while (true) {
                         buffer.clear()
                         val size = t.ex.readSampleData(buffer, 0)
                         if (size < 0) break
                         val pts = t.ex.sampleTime
-                        val outTrack = if (t.ex.sampleTrackIndex == t.video) outV else outA
-                        info.set(
-                            0, size, offsetUs + pts,
-                            if (t.ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0,
-                        )
-                        muxer.writeSampleData(outTrack, buffer, info)
-                        lastEnd = maxOf(lastEnd, pts)
+                        val track = t.ex.sampleTrackIndex
+                        if (pts >= part.endUs) {
+                            // 이 트랙은 구간 끝. 두 트랙 모두 끝나면 멈춘다
+                            t.ex.unselectTrack(track)
+                            if (t.ex.sampleTrackIndex < 0) break
+                            continue
+                        }
+                        if (pts >= part.startUs) {
+                            val outTrack = if (track == t.video) outV else outA
+                            info.set(
+                                0, size, offsetUs + (pts - part.startUs),
+                                if (t.ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0,
+                            )
+                            muxer.writeSampleData(outTrack, buffer, info)
+                            maxEnd = maxOf(maxEnd, pts)
+                        }
                         t.ex.advance()
                     }
-                    // 다음 장면은 이 장면의 마지막 프레임 바로 뒤(1/30초)부터
-                    offsetUs += lastEnd + 33_334L
+                    // 다음 구간은 이 구간의 마지막 프레임 바로 뒤(1/30초)부터
+                    val dur = (maxEnd - part.startUs) + 33_334L
+                    durations += dur
+                    offsetUs += dur
+                } finally {
+                    t.ex.release()
                 }
-                ok = true
-            } finally {
-                try { muxer.stop() } catch (_: Exception) { ok = false }
-                muxer.release()
-                if (!ok) output.delete()
             }
-            return ok
+            // 장면 목록은 길이가 다 정해진 뒤 맨 끝에 쓴다 (메타데이터 트랙의 유일한 샘플, 시각 0)
+            if (outM >= 0) {
+                val bytes = scenesJson!!(durations).toByteArray(Charsets.UTF_8)
+                val mb = ByteBuffer.allocateDirect(bytes.size).put(bytes).also { it.flip() }
+                try {
+                    muxer.writeSampleData(outM, mb, MediaCodec.BufferInfo().apply { set(0, bytes.size, 0L, 0) })
+                } catch (e: Exception) { Log.w(TAG, "장면 정보 쓰기 실패(영상은 정상)", e) }
+            }
+            ok = true
         } finally {
-            tracks.forEach { it.ex.release() }
+            try { muxer.stop() } catch (_: Exception) { ok = false }
+            muxer.release()
+            if (!ok) output.delete()
+        }
+        return if (ok) durations else null
+    }
+
+    /** 영상 안에 넣어 둔 장면 목록(JSON). 없으면 null */
+    fun readScenesJson(context: Context, uri: Uri): String? {
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(context, uri, null)
+            for (i in 0 until ex.trackCount) {
+                if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) == SCENES_MIME) {
+                    ex.selectTrack(i)
+                    val buf = ByteBuffer.allocateDirect(1 shl 20)
+                    val n = ex.readSampleData(buf, 0)
+                    if (n <= 0) return null
+                    val bytes = ByteArray(n); buf.position(0); buf.limit(n); buf.get(bytes, 0, n)
+                    return String(bytes, Charsets.UTF_8)
+                }
+            }
+            return null
+        } catch (e: Exception) {
+            Log.w(TAG, "장면 정보 읽기 실패", e)
+            return null
+        } finally {
+            ex.release()
         }
     }
+
+    /** 영상 전체 길이(µs) */
+    fun durationUs(context: Context, uri: Uri): Long {
+        val t = openTracks(context, uri)
+        try {
+            return if (t.vFmt.containsKey(MediaFormat.KEY_DURATION)) t.vFmt.getLong(MediaFormat.KEY_DURATION) else 0L
+        } finally { t.ex.release() }
+    }
+
+    private const val TAG = "MovieMerger"
 }

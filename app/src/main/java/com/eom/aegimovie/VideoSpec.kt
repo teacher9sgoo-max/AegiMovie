@@ -4,24 +4,34 @@ package com.eom.aegimovie
 import android.os.Environment
 
 /**
- * 영상·화면 배치에 쓰는 고정값. 화면 비율 시뮬레이션(ratio-test.html)도 같은 값을 쓴다.
+ * 영상·화면 배치·저장 위치 고정값. 화면 비율 시뮬레이션(tools/)도 같은 값을 쓴다.
  */
 object VideoSpec {
-    /** 최종 영상은 항상 세로 1080x1920 (9:16). 장면마다 해상도가 같아야 무손실로 이어 붙일 수 있다. */
+    /** 모든 장면은 세로 1080x1920 (9:16)으로 맞춘다. 형식이 같아야 다시 인코딩 없이 이어 붙일 수 있다. */
     const val OUT_W = 1080
     const val OUT_H = 1920
     const val VIDEO_BITRATE = 10_000_000
 
-    /** 전면 카메라 작은 창: 너비·높이 모두 화면의 30%, 오른쪽 아래 구석. (NDC 좌표, 중심 기준) */
+    /** 전면 카메라 작은 창: 너비·높이 30%, 오른쪽 아래. (CameraX NDC 좌표, 중심 기준, +y = 아래) */
     const val PIP_SCALE = 0.30f
-    const val PIP_OFFSET_X = 0.64f   // 오른쪽 여백 약 32px
-    const val PIP_OFFSET_Y = 0.66f   // 아래쪽 여백 약 38px (CameraX 문서 기준 +y = 아래)
+    const val PIP_OFFSET_X = 0.64f
+    const val PIP_OFFSET_Y = 0.66f
 
-    /** 날짜: 왼쪽 아래 (캠코더식). 작은 창과 겹치지 않도록 왼쪽에 둔다. */
+    /** 날짜: 왼쪽 아래 (캠코더식) */
     const val DATE_LEFT = 48f
     const val DATE_BOTTOM = 56f
     const val DATE_TEXT_PX = 56f
 
-    const val ALBUM = "애기무비"
-    val RELATIVE_PATH: String = Environment.DIRECTORY_MOVIES + "/" + ALBUM + "/"
+    /** 갤러리 저장 위치: Movies/애기무비/<폴더이름>/ */
+    const val ROOT_NAME = "애기무비"
+    val ROOT: String = Environment.DIRECTORY_MOVIES + "/" + ROOT_NAME + "/"
+    fun folderPath(folder: String) = "$ROOT$folder/"
+
+    /** 파일 이름 규칙: 장면은 "<폴더>_장면_yyyyMMdd_HHmmss.mp4", 합본은 "<폴더>_전체.mp4" */
+    const val CLIP_TAG = "_장면_"
+    const val MERGED_TAG = "_전체"
+
+    /** 폴더 이름에 쓸 수 없는 글자 제거 */
+    fun cleanFolderName(raw: String): String =
+        raw.trim().replace(Regex("""[\\/:*?"<>|]"""), "").replace(Regex("\\s+"), " ").take(30)
 }

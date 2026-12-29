@@ -23,13 +23,24 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.io.File
 
 /** 카메라 연결과 녹화(시작·일시정지·이어찍기·마무리)를 담당한다. */
 class CameraController(private val context: Context) {
 
-    enum class Mode { DUAL, BACK_ONLY }
+    /** 사용자가 설정에서 고르는 카메라 */
+    enum class Choice(val label: String) { BACK("후면"), FRONT("전면"), DUAL("앞뒤 동시") }
+
+    /** 실제로 연결된 카메라 */
+    enum class Mode(val label: String) { DUAL("앞뒤 동시"), BACK_ONLY("후면"), FRONT_ONLY("전면") }
+
+    /** bind 결과: 연결된 카메라와, 동시 촬영을 원했지만 안 돼서 후면으로 바꿨는지 */
+    data class BindResult(val mode: Mode, val fellBack: Boolean)
 
     interface Listener {
         fun onDurationChanged(nanos: Long)
@@ -43,27 +54,59 @@ class CameraController(private val context: Context) {
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
 
-    /** 카메라를 화면 수명주기에 연결한다. 앞뒤 동시 촬영이 되면 DUAL, 아니면 후면만. */
-    suspend fun bind(owner: LifecycleOwner, previewView: PreviewView): Mode {
+    /**
+     * 카메라를 화면 수명주기에 연결한다.
+     * 미리보기가 실제로 나오는지(STREAMING) 5초까지 확인한다. 앞뒤 동시 촬영은 기기가 지원한다고 해도
+     * 화면이 검게 나오는 경우가 있어, 그러면 자동으로 후면만으로 바꾼다.
+     */
+    suspend fun bind(owner: LifecycleOwner, previewView: PreviewView, choice: Choice): BindResult {
         val p = ProcessCameraProvider.getInstance(context).await()
         provider = p
         p.unbindAll()
+        videoCapture = null
 
-        val pair = findFrontBackPair(p)
-        if (pair != null) {
-            try {
-                bindDual(p, owner, previewView, pair.first, pair.second)
-                mode = Mode.DUAL
-                return mode
-            } catch (e: Exception) {
-                // 목록상 지원해도 실제 조합이 거부되는 기기가 있다 → 후면만으로 되돌린다
-                Log.w(TAG, "동시 촬영 연결 실패, 후면만 사용", e)
+        if (choice == Choice.DUAL) {
+            val pair = findFrontBackPair(p)
+            if (pair != null) {
+                try {
+                    bindDual(p, owner, previewView, pair.first, pair.second)
+                    if (waitStreaming(previewView)) { mode = Mode.DUAL; return BindResult(mode, false) }
+                    Log.w(TAG, "동시 촬영 미리보기가 나오지 않음 → 후면만 사용")
+                } catch (e: Exception) {
+                    Log.w(TAG, "동시 촬영 연결 실패 → 후면만 사용", e)
+                }
                 p.unbindAll()
             }
+            bindSingle(p, owner, previewView, CameraSelector.DEFAULT_BACK_CAMERA)
+            if (!waitStreaming(previewView)) error("카메라 화면이 나오지 않아요")
+            mode = Mode.BACK_ONLY
+            return BindResult(mode, true)
         }
-        bindBackOnly(p, owner, previewView)
-        mode = Mode.BACK_ONLY
-        return mode
+
+        val front = choice == Choice.FRONT
+        bindSingle(p, owner, previewView, if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA)
+        if (!waitStreaming(previewView)) error("카메라 화면이 나오지 않아요")
+        mode = if (front) Mode.FRONT_ONLY else Mode.BACK_ONLY
+        return BindResult(mode, false)
+    }
+
+    /** 미리보기가 실제로 흘러나올 때까지 기다린다 (메인 스레드) */
+    private suspend fun waitStreaming(pv: PreviewView, timeoutMs: Long = 5000): Boolean {
+        if (pv.previewStreamState.value == PreviewView.StreamState.STREAMING) return true
+        return withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                val obs = object : Observer<PreviewView.StreamState> {
+                    override fun onChanged(value: PreviewView.StreamState) {
+                        if (value == PreviewView.StreamState.STREAMING) {
+                            pv.previewStreamState.removeObserver(this)
+                            if (cont.isActive) cont.resume(Unit)
+                        }
+                    }
+                }
+                pv.previewStreamState.observeForever(obs)
+                cont.invokeOnCancellation { pv.post { pv.previewStreamState.removeObserver(obs) } }
+            }
+        } != null
     }
 
     private fun findFrontBackPair(p: ProcessCameraProvider): Pair<CameraSelector, CameraSelector>? {
@@ -124,12 +167,12 @@ class CameraController(private val context: Context) {
         videoCapture = vc
     }
 
-    private fun bindBackOnly(p: ProcessCameraProvider, owner: LifecycleOwner, previewView: PreviewView) {
+    private fun bindSingle(p: ProcessCameraProvider, owner: LifecycleOwner, previewView: PreviewView, selector: CameraSelector) {
         val recorder = Recorder.Builder()
             .setQualitySelector(QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD)))
             .build()
         val vc = VideoCapture.withOutput(recorder)
-        p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview16x9(previewView), vc)
+        p.bindToLifecycle(owner, selector, preview16x9(previewView), vc)
         videoCapture = vc
     }
 
@@ -164,6 +207,7 @@ class CameraController(private val context: Context) {
     fun unbind() {
         recording?.stop()
         provider?.unbindAll()
+        videoCapture = null
     }
 
     private companion object { const val TAG = "CameraController" }
